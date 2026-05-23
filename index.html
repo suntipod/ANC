@@ -1,0 +1,1351 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>ระบบเก็บสถิติแผนกฝากครรภ์ - ANC Statistics Dashboard</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+
+    <style>
+        body {
+            font-family: 'Kanit', sans-serif;
+            background-color: #f8fafc;
+            -webkit-text-size-adjust: 100%;
+        }
+
+        /* Mobile-first text auto-scaling overrides */
+        @media (max-width: 768px) {
+            body {
+                font-size: 14px;
+            }
+
+            h1 {
+                font-size: 1.25rem !important;
+            }
+
+            h2 {
+                font-size: 1.1rem !important;
+            }
+
+            h3 {
+                font-size: 1rem !important;
+            }
+
+            input,
+            select,
+            textarea {
+                font-size: 14px !important;
+            }
+        }
+
+        .loader-active {
+            display: flex !important;
+        }
+
+        .active-nav {
+            background-color: #4f46e5 !important;
+            color: white !important;
+        }
+
+        .active-mobile-nav {
+            color: #4f46e5 !important;
+            font-weight: 600;
+        }
+    </style>
+</head>
+
+<body class="text-slate-800 antialiased">
+
+    <div id="globalLoader"
+        class="fixed inset-0 bg-slate-900/60 z-50 hidden justify-center items-center flex-col text-white">
+        <div class="animate-spin rounded-full h-12 w-12 border-t-4 border-b-4 border-indigo-500 mb-3"></div>
+        <p class="text-sm font-medium text-slate-200" id="loaderText">กำลังประมวลผล...</p>
+    </div>
+
+    <div id="logoutModal" class="fixed inset-0 bg-slate-900/50 z-50 hidden justify-center items-center p-4">
+        <div class="bg-white rounded-2xl p-6 max-w-xs w-full text-center shadow-xl border border-slate-100">
+            <div class="w-12 h-12 bg-rose-50 text-rose-500 rounded-full flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="log-out" class="w-6 h-6"></i>
+            </div>
+            <h3 class="text-lg font-bold text-slate-800 mb-1">ยืนยันการออกจากระบบ</h3>
+            <p class="text-xs text-slate-500 mb-5">คุณต้องการออกจากระบบสถิติฝากครรภ์ใช่หรือไม่?</p>
+            <div class="grid grid-cols-2 gap-3">
+                <button onclick="toggleLogoutModal(false)"
+                    class="py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-medium transition">ยกเลิก</button>
+                <button onclick="processLogout()"
+                    class="py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-white text-sm font-medium transition">ออกจากระบบ</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="landing-layout" class="min-h-screen bg-gradient-to-br from-indigo-50 via-white to-purple-50 flex flex-col hidden">
+        <!-- Header -->
+        <header class="bg-white/70 backdrop-blur-md border-b border-white/20 shadow-sm sticky top-0 z-20 px-6 py-4 flex justify-between items-center">
+            <div class="flex items-center gap-3">
+                <div class="w-10 h-10 bg-gradient-to-tr from-indigo-500 to-purple-500 rounded-xl flex items-center justify-center text-white shadow-md">
+                    <i data-lucide="activity" class="w-6 h-6"></i>
+                </div>
+                <div>
+                    <h1 class="text-base md:text-lg font-bold text-slate-800 tracking-wide">ANC Dashboard</h1>
+                    <p class="text-[10px] md:text-xs text-slate-500">สถิติงานฝากครรภ์ วิทยาเขตพยาบาลบรมราชชนนี</p>
+                </div>
+            </div>
+            <button onclick="switchViewState('login')" class="px-5 py-2 md:py-2.5 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-medium text-xs md:text-sm transition-all duration-300 shadow-md shadow-indigo-200/50 flex items-center gap-2 hover:-translate-y-0.5">
+                <i data-lucide="log-in" class="w-4 h-4"></i>
+                <span class="hidden md:inline">เจ้าหน้าที่เข้าสู่ระบบ</span>
+                <span class="inline md:hidden">เข้าสู่ระบบ</span>
+            </button>
+        </header>
+
+        <!-- Main Content -->
+        <main class="flex-1 p-4 md:p-8 max-w-7xl mx-auto w-full space-y-8 mt-4 md:mt-8">
+            <div class="text-center space-y-4 max-w-2xl mx-auto">
+                <h2 class="text-2xl md:text-4xl font-extrabold text-slate-800 leading-tight">ภาพรวมสถิติงานฝากครรภ์</h2>
+                <p class="text-sm md:text-base text-slate-500">ข้อมูลแสดงผลอัตโนมัติแบบเรียลไทม์เพื่อการติดตามและพัฒนาคุณภาพบริการ</p>
+            </div>
+
+            <!-- Public Dashboard Metrics -->
+            <div class="grid grid-cols-2 md:grid-cols-4 gap-4 md:gap-6">
+                <!-- Metric Cards -->
+                <div class="bg-white/80 backdrop-blur-xl p-5 md:p-6 rounded-3xl shadow-sm border border-white/50 hover:shadow-md transition-all">
+                    <div class="w-10 h-10 bg-indigo-100 text-indigo-600 rounded-2xl flex items-center justify-center mb-4"><i data-lucide="users" class="w-5 h-5"></i></div>
+                    <p class="text-xs md:text-sm text-slate-500 font-medium">ผู้มารับบริการทั้งหมด</p>
+                    <p class="text-3xl md:text-4xl font-bold text-slate-800 mt-1" id="public-metric-total-anc">-</p>
+                </div>
+                <div class="bg-white/80 backdrop-blur-xl p-5 md:p-6 rounded-3xl shadow-sm border border-white/50 hover:shadow-md transition-all">
+                    <div class="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-2xl flex items-center justify-center mb-4"><i data-lucide="baby" class="w-5 h-5"></i></div>
+                    <p class="text-xs md:text-sm text-slate-500 font-medium">ฝากครรภ์ก่อน 12 สัปดาห์</p>
+                    <p class="text-3xl md:text-4xl font-bold text-slate-800 mt-1" id="public-metric-early-anc">-</p>
+                </div>
+                <div class="bg-white/80 backdrop-blur-xl p-5 md:p-6 rounded-3xl shadow-sm border border-white/50 hover:shadow-md transition-all">
+                    <div class="w-10 h-10 bg-rose-100 text-rose-600 rounded-2xl flex items-center justify-center mb-4"><i data-lucide="alert-triangle" class="w-5 h-5"></i></div>
+                    <p class="text-xs md:text-sm text-slate-500 font-medium">ครรภ์เสี่ยงสูง</p>
+                    <p class="text-3xl md:text-4xl font-bold text-slate-800 mt-1" id="public-metric-high-risk">-</p>
+                </div>
+                <div class="bg-white/80 backdrop-blur-xl p-5 md:p-6 rounded-3xl shadow-sm border border-white/50 hover:shadow-md transition-all">
+                    <div class="w-10 h-10 bg-amber-100 text-amber-600 rounded-2xl flex items-center justify-center mb-4"><i data-lucide="droplet" class="w-5 h-5"></i></div>
+                    <p class="text-xs md:text-sm text-slate-500 font-medium">ภาวะโลหิตจาง</p>
+                    <p class="text-3xl md:text-4xl font-bold text-slate-800 mt-1" id="public-metric-anemia">-</p>
+                </div>
+            </div>
+
+            <!-- Chart -->
+            <div class="bg-white/80 backdrop-blur-xl p-6 rounded-3xl shadow-sm border border-white/50 mt-8">
+                <h3 class="text-sm md:text-base font-bold text-slate-700 mb-6 flex items-center gap-2"><i data-lucide="trending-up" class="w-5 h-5 text-indigo-500"></i> แนวโน้มผู้มารับบริการ</h3>
+                <div class="h-64"><canvas id="publicTrendChart"></canvas></div>
+            </div>
+        </main>
+    </div>
+
+    <div id="guest-layout" class="min-h-screen flex items-center justify-center p-4 bg-gradient-to-br from-slate-50 to-indigo-50/50 hidden">
+        <div class="bg-white/80 backdrop-blur-xl p-8 rounded-3xl shadow-xl border border-white max-w-sm w-full space-y-8 relative overflow-hidden">
+            <!-- Decorative blobs -->
+            <div class="absolute -top-10 -right-10 w-32 h-32 bg-indigo-500/10 rounded-full blur-2xl"></div>
+            <div class="absolute -bottom-10 -left-10 w-32 h-32 bg-purple-500/10 rounded-full blur-2xl"></div>
+
+            <div class="relative">
+                <button onclick="switchViewState('landing')" class="absolute -top-2 -left-2 text-slate-400 hover:text-indigo-600 transition-colors p-2 rounded-full hover:bg-indigo-50">
+                    <i data-lucide="arrow-left" class="w-5 h-5"></i>
+                </button>
+                <div class="text-center space-y-3 mt-4">
+                    <div class="w-16 h-16 bg-gradient-to-tr from-indigo-600 to-purple-600 rounded-2xl flex items-center justify-center text-white mx-auto shadow-lg shadow-indigo-200">
+                        <i data-lucide="heart-pulse" class="w-8 h-8"></i>
+                    </div>
+                    <h2 class="text-2xl font-bold text-slate-800">เข้าสู่ระบบ</h2>
+                    <p class="text-xs text-slate-500 font-medium">สำหรับเจ้าหน้าที่แผนกฝากครรภ์</p>
+                </div>
+
+                <form onsubmit="handleCustomLogin(event)" class="space-y-5 mt-8">
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5 ml-1">ชื่อผู้ใช้งาน</label>
+                        <div class="relative group">
+                            <input type="text" id="login_username" required placeholder="username"
+                                class="w-full pl-10 pr-4 py-3 bg-slate-50/50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 focus:bg-white text-sm transition-all group-hover:border-slate-300">
+                            <i data-lucide="user" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 group-focus-within:text-indigo-500 transition-colors"></i>
+                        </div>
+                    </div>
+                    <div>
+                        <label class="block text-xs font-semibold text-slate-600 mb-1.5 ml-1">รหัสผ่าน</label>
+                        <div class="relative group">
+                            <input type="password" id="login_password" required placeholder="••••••••"
+                                class="w-full pl-10 pr-4 py-3 bg-slate-50/50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-indigo-500/50 focus:border-indigo-500 focus:bg-white text-sm transition-all group-hover:border-slate-300">
+                            <i data-lucide="lock" class="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5 group-focus-within:text-indigo-500 transition-colors"></i>
+                        </div>
+                    </div>
+                    <button type="submit"
+                        class="w-full py-3 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-semibold text-sm transition-all duration-300 shadow-md shadow-indigo-200 hover:-translate-y-0.5 mt-2">เข้าสู่ระบบ</button>
+                </form>
+            </div>
+        </div>
+    </div>
+
+
+    <div id="authenticated-layout" class="min-h-screen hidden md:pl-64 pb-20 md:pb-0">
+
+        <aside
+            class="fixed inset-y-0 left-0 w-64 bg-slate-900 text-slate-300 hidden md:flex flex-col border-r border-slate-800 z-30">
+            <div class="p-4 bg-slate-950 border-b border-slate-800 flex items-center gap-3">
+                <div class="bg-indigo-600 p-1.5 rounded-lg text-white"><i data-lucide="activity" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="text-sm font-bold text-white tracking-wide">ANC STATISTICS</h1>
+                    <p class="text-[10px] text-slate-400">ระบบสถิติงานฝากครรภ์</p>
+                </div>
+            </div>
+
+            <div class="p-4 bg-slate-800/40 border-b border-slate-800/60 flex items-center gap-3 text-xs">
+                <div class="w-8 h-8 rounded-full bg-indigo-500/20 text-indigo-400 flex items-center justify-center font-bold"
+                    id="sidebar-avatar">U</div>
+                <div class="truncate">
+                    <p class="font-medium text-white truncate" id="sidebar-user-name">Loading...</p>
+                    <p class="text-[10px] text-emerald-400 font-medium capitalize" id="sidebar-user-role">User</p>
+                </div>
+            </div>
+
+            <nav class="flex-1 p-3 space-y-1 text-sm">
+                <button onclick="switchTab('dashboard')" id="sidebar-tab-dashboard"
+                    class="w-full px-4 py-2 rounded-xl flex items-center gap-3 text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition font-medium"><i
+                        data-lucide="layout-dashboard" class="w-4 h-4"></i> แดชบอร์ดภาพรวม</button>
+                <button onclick="switchTab('form')" id="sidebar-tab-form"
+                    class="w-full px-4 py-2 rounded-xl flex items-center gap-3 text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition font-medium"><i
+                        data-lucide="plus-circle" class="w-4 h-4"></i> บันทึกข้อมูลฝากครรภ์</button>
+                <button onclick="switchTab('list')" id="sidebar-tab-list"
+                    class="w-full px-4 py-2 rounded-xl flex items-center gap-3 text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition font-medium"><i
+                        data-lucide="users" class="w-4 h-4"></i> รายชื่อผู้ฝากครรภ์</button>
+
+                <div id="sidebar-admin-section" class="pt-4 border-t border-slate-800 hidden space-y-1">
+                    <p class="px-4 text-[10px] uppercase font-bold tracking-wider text-slate-500 mb-1">ผู้ดูแลระบบ
+                        (Admin)</p>
+                    <button onclick="switchTab('user-management')" id="sidebar-tab-user-management"
+                        class="w-full px-4 py-2 rounded-xl flex items-center gap-3 text-slate-400 hover:bg-slate-800 hover:text-slate-200 transition font-medium"><i
+                            data-lucide="shield-check" class="w-4 h-4"></i> จัดการสิทธิ์ผู้ใช้งาน</button>
+                </div>
+            </nav>
+
+            <div class="p-3 border-t border-slate-800">
+                <button onclick="toggleLogoutModal(true)"
+                    class="w-full px-4 py-2 text-rose-400 hover:bg-rose-950/30 hover:text-rose-300 rounded-xl flex items-center gap-3 text-sm font-medium transition"><i
+                        data-lucide="log-out" class="w-4 h-4"></i> ออกจากระบบ</button>
+            </div>
+        </aside>
+
+        <header
+            class="bg-white border-b border-slate-200 p-4 sticky top-0 z-20 flex justify-between items-center shadow-xs">
+            <div>
+                <h2 class="text-md font-bold text-slate-800" id="current-panel-title">ภาพรวมแดชบอร์ด</h2>
+                <p class="text-[11px] text-slate-400 block md:hidden" id="mobile-profile-string">สิทธิ์ผู้ใช้งานทั่วไป
+                </p>
+            </div>
+            <div class="hidden md:flex items-center gap-2 text-xs">
+                <span
+                    class="bg-slate-100 text-slate-600 px-3 py-1 rounded-md font-medium">วิทยาเขตพยาบาลบรมราชชนนี</span>
+            </div>
+        </header>
+
+        <main class="p-4 md:p-6 max-w-6xl mx-auto space-y-6">
+
+            <div id="content-dashboard" class="space-y-6">
+                <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+                    <div class="bg-teal-600 text-white p-3 rounded-xl shadow-xs space-y-1 relative overflow-hidden">
+                        <p class="text-[11px] font-light opacity-90 truncate">การมารับบริการ ANC</p>
+                        <p class="text-2xl font-bold" id="metric-total-anc">0</p>
+                        <p class="text-[10px] opacity-75">ครั้งทั้งหมด</p>
+                    </div>
+                    <div class="bg-blue-600 text-white p-3 rounded-xl shadow-xs space-y-1 relative overflow-hidden">
+                        <p class="text-[11px] font-light opacity-90 truncate">ฝากครรภ์ครั้งแรก</p>
+                        <p class="text-2xl font-bold" id="metric-first-visit">0</p>
+                        <p class="text-[10px] opacity-75">รายใหม่</p>
+                    </div>
+                    <div class="bg-amber-500 text-white p-3 rounded-xl shadow-xs space-y-1 relative overflow-hidden">
+                        <p class="text-[11px] font-light opacity-90 truncate">ฝากก่อน 12 สัปดาห์</p>
+                        <p class="text-2xl font-bold" id="metric-early-anc">0</p>
+                        <p class="text-[10px] opacity-75">ANC คุณภาพ</p>
+                    </div>
+                    <div class="bg-purple-600 text-white p-3 rounded-xl shadow-xs space-y-1 relative overflow-hidden">
+                        <p class="text-[11px] font-light opacity-90 truncate">ANC ครบ 5 ครั้ง</p>
+                        <p class="text-2xl font-bold" id="metric-five-visits">0</p>
+                        <p class="text-[10px] opacity-75">ตามเกณฑ์</p>
+                    </div>
+                    <div class="bg-orange-500 text-white p-3 rounded-xl shadow-xs space-y-1 relative overflow-hidden">
+                        <p class="text-[11px] font-light opacity-90 truncate">ครรภ์เสี่ยงสูง</p>
+                        <p class="text-2xl font-bold" id="metric-high-risk">0</p>
+                        <p class="text-[10px] opacity-75">ต้องเฝ้าระวัง</p>
+                    </div>
+                    <div class="bg-rose-500 text-white p-3 rounded-xl shadow-xs space-y-1 relative overflow-hidden">
+                        <p class="text-[11px] font-light opacity-90 truncate">ภาวะโลหิตจาง</p>
+                        <p class="text-2xl font-bold" id="metric-anemia">0</p>
+                        <p class="text-[10px] opacity-75">Hct &lt; 33%</p>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 lg:col-span-2">
+                        <h3 class="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2"><i
+                                data-lucide="trending-up" class="w-4 h-4 text-indigo-500"></i> แนวโน้มรับบริการ ANC
+                            (รายเดือน)</h3>
+                        <div class="h-56"><canvas id="trendChart"></canvas></div>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl border border-slate-200">
+                        <h3 class="text-sm font-semibold text-slate-700 mb-3 flex items-center gap-2"><i
+                                data-lucide="shield-alert" class="w-4 h-4 text-amber-500"></i> ภาวะเสี่ยงที่พบบ่อย</h3>
+                        <div class="space-y-3" id="risk-ranking-container"></div>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
+                        <div>
+                            <p class="text-xs text-slate-400">ฝากครรภ์ก่อน 12 สัปดาห์</p>
+                            <h4 class="text-xl font-bold text-rose-600 my-0.5" id="kpi-early-pct">0.0%</h4>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-1.5 my-1.5">
+                            <div id="kpi-early-bar" class="bg-rose-500 h-1.5 rounded-full" style="width:0%"></div>
+                        </div>
+                        <div class="flex justify-between items-center text-[10px] text-slate-400"><span
+                                id="kpi-early-ratio">0/0 รายแรก</span><span>เป้าหมาย ≥ 75%</span></div>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
+                        <div>
+                            <p class="text-xs text-slate-400">ANC ครบ 5 ครั้งตามเกณฑ์</p>
+                            <h4 class="text-xl font-bold text-rose-600 my-0.5" id="kpi-five-pct">0.0%</h4>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-1.5 my-1.5">
+                            <div id="kpi-five-bar" class="bg-rose-500 h-1.5 rounded-full" style="width:0%"></div>
+                        </div>
+                        <div class="flex justify-between items-center text-[10px] text-slate-400"><span
+                                id="kpi-five-ratio">0/0 ราย</span><span>เป้าหมาย ≥ 75%</span></div>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
+                        <div>
+                            <p class="text-xs text-slate-400">ภาวะโลหิตจางในหญิงตั้งครรภ์</p>
+                            <h4 class="text-xl font-bold text-amber-600 my-0.5" id="kpi-anemia-pct">0.0%</h4>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-1.5 my-1.5">
+                            <div id="kpi-anemia-bar" class="bg-amber-500 h-1.5 rounded-full" style="width:0%"></div>
+                        </div>
+                        <div class="flex justify-between items-center text-[10px] text-slate-400"><span
+                                id="kpi-anemia-ratio">0/0 ครั้ง</span><span>เป้าหมาย ≤ 14%</span></div>
+                    </div>
+                    <div class="bg-white p-4 rounded-xl border border-slate-200 flex flex-col justify-between">
+                        <div>
+                            <p class="text-xs text-slate-400">หญิงตั้งครรภ์วัยรุ่น (&lt; 20 ปี)</p>
+                            <h4 class="text-xl font-bold text-emerald-600 my-0.5" id="kpi-teen-pct">0.0%</h4>
+                        </div>
+                        <div class="w-full bg-slate-100 rounded-full h-1.5 my-1.5">
+                            <div id="kpi-teen-bar" class="bg-emerald-500 h-1.5 rounded-full" style="width:0%"></div>
+                        </div>
+                        <div class="flex justify-between items-center text-[10px] text-slate-400"><span
+                                id="kpi-teen-ratio">0/0 ครั้ง</span><span>เป้าหมาย ≤ 10%</span></div>
+                    </div>
+                </div>
+            </div>
+
+            <div id="content-form" class="bg-white rounded-xl border border-slate-200 hidden overflow-hidden">
+                <form id="ancForm" onsubmit="handleFormSubmit(event)" class="p-4 md:p-6 space-y-4">
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">วันที่รับบริการ <span
+                                    class="text-rose-500">*</span></label>
+                            <input type="date" id="service_date" required
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none focus:ring-1 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">HN <span
+                                    class="text-rose-500">*</span></label>
+                            <input type="text" id="hn" required placeholder="เช่น 680001"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none focus:ring-1 focus:ring-indigo-500">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">ชื่อ-สกุล <span
+                                    class="text-rose-500">*</span></label>
+                            <input type="text" id="full_name" required placeholder="ชื่อหญิงตั้งครรภ์"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none focus:ring-1 focus:ring-indigo-500">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">อายุ (ปี) <span
+                                    class="text-rose-500">*</span></label>
+                            <input type="number" id="age" required
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">ครรภ์ที่ (Gravida)</label>
+                            <input type="number" id="gravida"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">อายุครรภ์ GA (สัปดาห์)</label>
+                            <input type="number" id="ga_weeks"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">ครั้งที่ฝากครรภ์</label>
+                            <input type="number" id="visit_number"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">น้ำหนัก (กก.)</label>
+                            <input type="number" step="0.1" id="weight_kg"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">ส่วนสูง (ซม.)</label>
+                            <input type="number" step="0.1" id="height_cm"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none">
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">ความดันโลหิต (บน/ล่าง)</label>
+                            <div class="flex gap-1">
+                                <input type="number" id="blood_pressure_sys" placeholder="Sys"
+                                    class="w-full border border-slate-300 rounded-lg p-1.5 text-center">
+                                <input type="number" id="blood_pressure_dia" placeholder="Dia"
+                                    class="w-full border border-slate-300 rounded-lg p-1.5 text-center">
+                            </div>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">ความเข้มเลือด Hct (%)</label>
+                            <input type="number" step="0.1" id="hct_percentage"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none">
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">ประเภทบริการ</label>
+                            <select id="service_type"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none bg-white">
+                                <option value="ANC ปกติ">ANC ปกติ</option>
+                                <option value="ANC เสี่ยงสูง">ANC เสี่ยงสูง</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">หน่วยบริการ</label>
+                            <select id="service_unit"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none bg-white">
+                                <option value="ห้องฝากครรภ์ (ANC)">ห้องฝากครรภ์ (ANC)</option>
+                                <option value="OPD คลินิกนอกเวลา">OPD คลินิกนอกเวลา</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="block text-xs font-medium text-slate-500 mb-1">สถานะการฝากครรภ์</label>
+                            <select id="is_first_visit"
+                                class="w-full border border-slate-300 rounded-lg px-3 py-1.5 outline-none bg-white">
+                                <option value="ฝากครรภ์ต่อเนื่อง">ฝากครรภ์ต่อเนื่อง</option>
+                                <option value="ฝากครรภ์ครั้งแรก">ฝากครรภ์ครั้งแรก</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="space-y-1">
+                        <label class="block text-xs font-semibold text-slate-700">ภาวะเสี่ยง / แทรกซ้อน</label>
+                        <div
+                            class="grid grid-cols-2 sm:grid-cols-3 gap-2 bg-slate-50 p-3 rounded-lg border border-slate-200 text-xs">
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_age_under_20" class="w-3.5 h-3.5 text-indigo-600"> อายุน้อยกว่า 20
+                                ปี</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_age_over_35" class="w-3.5 h-3.5 text-indigo-600"> อายุ 35 ปีขึ้นไป</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_anemia" class="w-3.5 h-3.5 text-indigo-600"> ภาวะโลหิตจาง</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox" id="risk_gdm"
+                                    class="w-3.5 h-3.5 text-indigo-600"> เบาหวาน (GDM)</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_preeclampsia" class="w-3.5 h-3.5 text-indigo-600"> ครรภ์เป็นพิษ</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_twin" class="w-3.5 h-3.5 text-indigo-600"> ครรภ์แฝด</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_cesarean" class="w-3.5 h-3.5 text-indigo-600"> เคยผ่าตัดคลอด</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_obesity" class="w-3.5 h-3.5 text-indigo-600"> ภาวะอ้วน (BMI≥30)</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_abortion_history" class="w-3.5 h-3.5 text-indigo-600"> ประวัติแท้ง</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_infection" class="w-3.5 h-3.5 text-indigo-600"> ติดเชื้อ
+                                HIV/ซิฟิลิส</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_severe_anemia" class="w-3.5 h-3.5 text-indigo-600"> ซีดรุนแรง</label>
+                            <label class="flex items-center gap-1.5 cursor-pointer"><input type="checkbox"
+                                    id="risk_others" class="w-3.5 h-3.5 text-indigo-600"> อื่นๆ</label>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">อัปโหลดภาพ
+                            (บีบอัดอัตโนมัติ)</label>
+                        <div class="flex items-center gap-3">
+                            <input type="file" id="image_upload" accept="image/*"
+                                onchange="processAndCompressImage(event)"
+                                class="text-xs file:py-1.5 file:px-3 file:rounded-md file:border-0 file:bg-slate-100 file:text-slate-700 cursor-pointer">
+                            <div id="image-preview-container"
+                                class="hidden w-10 h-10 rounded border bg-slate-50 overflow-hidden"><img
+                                    id="image-preview" src="" class="object-cover w-full h-full"></div>
+                        </div>
+                    </div>
+
+                    <div>
+                        <label class="block text-xs font-medium text-slate-500 mb-1">หมายเหตุ</label>
+                        <textarea id="notes" rows="2" placeholder="กรอกข้อมูลเพิ่มเติมหรือคำแนะนำ..."
+                            class="w-full border border-slate-300 rounded-lg p-2 text-xs outline-none"></textarea>
+                    </div>
+
+                    <div class="flex justify-end gap-2 pt-3 border-t border-slate-100">
+                        <button type="button" onclick="clearFormFields()"
+                            class="px-4 py-2 border rounded-lg text-slate-600 text-xs font-medium hover:bg-slate-50 transition">ล้างค่า</button>
+                        <button type="submit"
+                            class="px-5 py-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg text-xs font-medium transition">บันทึกข้อมูล</button>
+                    </div>
+                </form>
+            </div>
+
+            <div id="content-list" class="bg-white rounded-xl border border-slate-200 hidden overflow-hidden">
+                <div
+                    class="p-4 border-b border-slate-200 flex flex-col sm:flex-row justify-between items-stretch sm:items-center gap-3 bg-slate-50">
+                    <div class="flex items-center justify-between">
+                        <h2 class="text-sm font-semibold text-slate-700">ประวัติการฝากครรภ์ในระบบ</h2>
+                    </div>
+                    <div class="flex items-center gap-2">
+                        <div class="relative flex-1 sm:flex-initial">
+                            <input type="text" id="tableSearch" onkeyup="filterTableData()"
+                                placeholder="ค้นหาชื่อ หรือ HN..."
+                                class="pl-8 pr-3 py-1.5 border border-slate-300 rounded-lg text-xs focus:outline-none focus:ring-1 focus:ring-indigo-500 w-full sm:w-48">
+                            <i data-lucide="search" class="w-3.5 h-3.5 text-slate-400 absolute left-2.5 top-2.5"></i>
+                        </div>
+                        <button id="admin-export-btn" onclick="exportDataToCSV()"
+                            class="bg-emerald-600 hover:bg-emerald-700 text-white px-3 py-1.5 rounded-lg text-xs font-medium flex items-center gap-1 hidden transition"><i
+                                data-lucide="download" class="w-3.5 h-3.5"></i> รายงาน CSV</button>
+                    </div>
+                </div>
+
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs text-slate-600">
+                        <thead class="bg-slate-100 border-b border-slate-200 text-slate-700 uppercase font-medium">
+                            <tr>
+                                <th class="p-3">รูป</th>
+                                <th class="p-3">วันที่</th>
+                                <th class="p-3">HN</th>
+                                <th class="p-3">ชื่อ-นามสกุล</th>
+                                <th class="p-3 text-center">อายุ</th>
+                                <th class="p-3 text-center">สิทธิ์ผู้บันทึก</th>
+                                <th class="p-3 text-center">จัดการ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="anc-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+                <div id="table-empty-state"
+                    class="hidden flex-col items-center justify-center p-8 text-slate-400 text-xs">
+                    <i data-lucide="folder-open" class="w-10 h-10 mb-1 stroke-1"></i>
+                    <p>ไม่พบข้อมูลในระบบหรือไม่มีสิทธิ์เปิดอ่านข้อมูล</p>
+                </div>
+            </div>
+
+            <div id="content-user-management"
+                class="bg-white rounded-xl border border-slate-200 hidden overflow-hidden">
+                <div class="p-4 border-b border-slate-200 bg-slate-50">
+                    <h3 class="text-sm font-semibold text-slate-700">รายชื่อและสิทธิ์เจ้าหน้าที่ผู้ใช้งานระบบ</h3>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left border-collapse text-xs text-slate-600">
+                        <thead class="bg-slate-100 border-b border-slate-200 text-slate-700 font-medium">
+                            <tr>
+                                <th class="p-3">ชื่อเจ้าหน้าที่</th>
+                                <th class="p-3">ชื่อผู้ใช้ (Username)</th>
+                                <th class="p-3">รหัสผ่าน</th>
+                                <th class="p-3">ระดับสิทธิ์การเข้าถึง</th>
+                                <th class="p-3 text-center">การดำเนินการ</th>
+                            </tr>
+                        </thead>
+                        <tbody id="user-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+
+        </main>
+    </div>
+
+    <div id="mobile-nav-bar"
+        class="fixed bottom-0 inset-x-0 bg-white border-t border-slate-200 h-16 flex items-center justify-around text-slate-500 z-40 md:hidden shadow-lg px-2">
+        <button onclick="switchTab('dashboard')" id="mobile-tab-dashboard"
+            class="flex flex-col items-center justify-center flex-1 h-full py-1 text-slate-400 active-mobile-nav">
+            <i data-lucide="layout-dashboard" class="w-5 h-5"></i><span class="text-[10px] mt-0.5">แดชบอร์ด</span>
+        </button>
+        <button onclick="switchTab('form')" id="mobile-tab-form"
+            class="flex flex-col items-center justify-center flex-1 h-full py-1 text-slate-400">
+            <i data-lucide="plus-circle" class="w-5 h-5"></i><span class="text-[10px] mt-0.5">บันทึกใหม่</span>
+        </button>
+
+        <button onclick="toggleAdminMobilePanel()" id="mobile-admin-center-btn"
+            class="hidden flex-col items-center justify-center flex-1 h-full py-1 text-indigo-600 font-semibold relative">
+            <div
+                class="w-10 h-10 rounded-full bg-indigo-50 border-2 border-indigo-500 flex items-center justify-center -mt-4 shadow-md bg-white">
+                <i data-lucide="menu" id="admin-center-icon" class="w-5 h-5 transition-transform duration-200"></i>
+            </div>
+            <span class="text-[9px] mt-0.5 text-indigo-600">หลังบ้าน</span>
+        </button>
+
+        <button onclick="switchTab('list')" id="mobile-tab-list"
+            class="flex flex-col items-center justify-center flex-1 h-full py-1 text-slate-400">
+            <i data-lucide="users" class="w-5 h-5"></i><span class="text-[10px] mt-0.5">รายชื่อ ANC</span>
+        </button>
+        <button onclick="toggleLogoutModal(true)"
+            class="flex flex-col items-center justify-center flex-1 h-full py-1 text-rose-400">
+            <i data-lucide="log-out" class="w-5 h-5"></i><span class="text-[10px] mt-0.5">ออก</span>
+        </button>
+    </div>
+
+    <div id="adminMobilePanel"
+        class="fixed bottom-16 inset-x-0 bg-slate-900 text-white border-t border-slate-800 p-4 transform translate-y-full transition-transform duration-300 z-30 md:hidden shadow-2xl rounded-t-2xl">
+        <div class="flex justify-between items-center pb-2 border-b border-slate-800 mb-3">
+            <div class="flex items-center gap-1.5"><i data-lucide="sliders" class="w-4 h-4 text-indigo-400"></i>
+                <p class="text-xs font-bold text-slate-200">แผงควบคุมระบบงานหลังบ้าน (Admin)</p>
+            </div>
+            <button onclick="toggleAdminMobilePanel(false)" class="text-slate-400 p-1 hover:text-white"><i
+                    data-lucide="x" class="w-4 h-4"></i></button>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center text-xs">
+            <div onclick="switchTab('user-management'); toggleAdminMobilePanel(false);"
+                class="p-3 bg-slate-800/80 rounded-xl border border-slate-700/60 flex flex-col items-center justify-center space-y-1 active:bg-slate-700">
+                <i data-lucide="shield-check" class="w-5 h-5 text-indigo-400"></i><span
+                    class="text-[10px] text-slate-200 block">จัดการสิทธิ์เจ้าหน้าที่</span>
+            </div>
+            <div onclick="exportDataToCSV(); toggleAdminMobilePanel(false);"
+                class="p-3 bg-slate-800/80 rounded-xl border border-slate-700/60 flex flex-col items-center justify-center space-y-1 active:bg-slate-700">
+                <i data-lucide="download" class="w-5 h-5 text-emerald-400"></i><span
+                    class="text-[10px] text-slate-200 block">ดาวน์โหลดประวัติ CSV</span>
+            </div>
+            <div onclick="fetchAndRenderAll(); toggleAdminMobilePanel(false);"
+                class="p-3 bg-slate-800/80 rounded-xl border border-slate-700/60 flex flex-col items-center justify-center space-y-1 active:bg-slate-700">
+                <i data-lucide="refresh-cw" class="w-5 h-5 text-amber-400"></i><span
+                    class="text-[10px] text-slate-200 block">บังคับดึงข้อมูลใหม่</span>
+            </div>
+        </div>
+    </div>
+
+
+    <script>
+        const SUPABASE_URL = "https://eekumnvttnlbbjmxybwl.supabase.co";
+        const SUPABASE_ANON_KEY = "sb_publishable_aXoyPBlfJFBHTl3WTrrp9w_0VmzH3qT";
+
+        const coreDbConnector = supabase.createClient(SUPABASE_URL, SUPABASE_ANON_KEY);
+
+        // Core Global States Memory Objects
+        let sessionUser = null;
+        let globalAncRecordsCache = [];
+        let systemUsersCache = [];
+        let globalTrendChartInstance = null;
+        let globalPublicTrendChartInstance = null;
+        let localCompressedBlob = null;
+        let isAdminMobilePanelOpen = false;
+
+        document.addEventListener("DOMContentLoaded", () => {
+            lucide.createIcons();
+            evaluateAppViewLayoutState();
+        });
+
+        function switchViewState(state) {
+            const landing = document.getElementById('landing-layout');
+            const guest = document.getElementById('guest-layout');
+            const auth = document.getElementById('authenticated-layout');
+            const mobileNav = document.getElementById('mobile-nav-bar');
+
+            if (state === 'landing') {
+                landing.classList.remove('hidden');
+                guest.classList.add('hidden');
+                auth.classList.add('hidden');
+                if(mobileNav) mobileNav.classList.add('hidden');
+                fetchAndRenderPublicStats();
+            } else if (state === 'login') {
+                landing.classList.add('hidden');
+                guest.classList.remove('hidden');
+                auth.classList.add('hidden');
+                if(mobileNav) mobileNav.classList.add('hidden');
+            } else if (state === 'authenticated') {
+                landing.classList.add('hidden');
+                guest.classList.add('hidden');
+                auth.classList.remove('hidden');
+                if(mobileNav) mobileNav.classList.remove('hidden');
+                applyRoleUIAccessPrivileges();
+                fetchAndRenderAll();
+            }
+        }
+
+        // App Layout Identity Evaluation state
+        function evaluateAppViewLayoutState() {
+            if (!sessionUser) {
+                switchViewState('landing');
+            } else {
+                switchViewState('authenticated');
+            }
+        }
+
+        async function fetchAndRenderPublicStats() {
+            try {
+                const { data: records, error } = await coreDbConnector.from('anc_records').select('*');
+                if (error) throw error;
+                
+                const totalVisits = records.length;
+                let earlyRegs = 0;
+                let highRisks = 0;
+                let anemiaCount = 0;
+
+                records.forEach(r => {
+                    if (r.ga_weeks && r.ga_weeks < 12) earlyRegs++;
+                    if (r.service_type === 'ANC เสี่ยงสูง' || r.risk_age_over_35 || r.risk_gdm) highRisks++;
+                    if (r.risk_anemia || (r.hct_percentage && r.hct_percentage < 33)) anemiaCount++;
+                });
+
+                document.getElementById('public-metric-total-anc').innerText = totalVisits;
+                document.getElementById('public-metric-early-anc').innerText = earlyRegs;
+                document.getElementById('public-metric-high-risk').innerText = highRisks;
+                document.getElementById('public-metric-anemia').innerText = anemiaCount;
+
+                renderPublicTrendChart(records);
+            } catch(err) {
+                console.error("Public stats load error:", err);
+            }
+        }
+
+        function renderPublicTrendChart(records) {
+            const element = document.getElementById('publicTrendChart');
+            if (!element) return;
+            const ctx = element.getContext('2d');
+
+            const monthsMap = {};
+            const baseMonths = ["ต.ค. 2568", "พ.ย. 2568", "ธ.ค. 2568", "ม.ค. 2569", "ก.พ. 2569", "มี.ค. 2569", "เม.ย. 2569", "พ.ค. 2569"];
+            baseMonths.forEach(m => monthsMap[m] = { total: 0 });
+
+            records.forEach(r => {
+                const date = new Date(r.service_date);
+                if (isNaN(date.getTime())) return;
+                const thYear = date.getFullYear() + 543;
+                const monthsTh = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+                const monthStr = `${monthsTh[date.getMonth()]} ${thYear}`;
+
+                if (!monthsMap[monthStr]) monthsMap[monthStr] = { total: 0 };
+                monthsMap[monthStr].total += 1;
+            });
+
+            const labels = Object.keys(monthsMap);
+            if (globalPublicTrendChartInstance) globalPublicTrendChartInstance.destroy();
+
+            globalPublicTrendChartInstance = new Chart(ctx, {
+                type: 'bar',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { 
+                            label: 'จำนวนผู้มารับบริการ', 
+                            data: labels.map(l => monthsMap[l].total), 
+                            backgroundColor: '#818cf8', 
+                            borderRadius: 6 
+                        }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { display: false } },
+                    scales: { 
+                        y: { beginAtZero: true, grid: { display: false } }, 
+                        x: { grid: { display: false }, ticks: { font: { family: 'Kanit' } } } 
+                    }
+                }
+            });
+        }
+
+        // Apply Custom Auth User Levels Role Privileges DOM changes
+        function applyRoleUIAccessPrivileges() {
+            document.getElementById('sidebar-user-name').innerText = sessionUser.full_name;
+            document.getElementById('sidebar-user-role').innerText = `สิทธิ์: ${sessionUser.role}`;
+            document.getElementById('mobile-profile-string').innerText = `ชื่อผู้ใช้งาน: ${sessionUser.username} (${sessionUser.role})`;
+            document.getElementById('sidebar-avatar').innerText = sessionUser.username.substring(0, 2).toUpperCase();
+
+            if (sessionUser.role === 'admin') {
+                document.getElementById('sidebar-admin-section').classList.remove('hidden');
+                document.getElementById('mobile-admin-center-btn').classList.remove('hidden');
+                document.getElementById('admin-export-btn').classList.remove('hidden');
+            } else {
+                document.getElementById('sidebar-admin-section').classList.add('hidden');
+                document.getElementById('mobile-admin-center-btn').classList.add('hidden');
+                document.getElementById('admin-export-btn').classList.add('hidden');
+            }
+        }
+
+        // Custom Auth Custom Signin Controller Logic
+        async function handleCustomLogin(event) {
+            event.preventDefault();
+            toggleLoader(true, "กำลังตรวจสอบข้อมูลยืนยันสิทธิ์...");
+
+            const uInput = document.getElementById('login_username').value.trim();
+            const pInput = document.getElementById('login_password').value;
+
+            try {
+                const { data, error } = await coreDbConnector
+                    .from('anc_users')
+                    .select('*')
+                    .eq('username', uInput)
+                    .eq('password', pInput)
+                    .single();
+
+                if (error || !data) {
+                    alert("ชื่อผู้ใช้หรือรหัสผ่านระบบไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง!");
+                } else {
+                    sessionUser = data;
+                    evaluateAppViewLayoutState();
+                    switchTab('dashboard');
+                }
+            } catch (err) {
+                alert("เกิดข้อขัดข้องในระบบเครือข่ายฐานข้อมูล: " + err.message);
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        // Tab views and screen layouts router
+        function switchTab(targetTab) {
+            const tabs = ['dashboard', 'form', 'list', 'user-management'];
+            tabs.forEach(tab => {
+                const element = document.getElementById(`content-${tab}`);
+                if (!element) return;
+
+                if (tab === targetTab) {
+                    element.classList.remove('hidden');
+                    // Change active element state text
+                    const titles = {
+                        'dashboard': 'ภาพรวมแดชบอร์ด',
+                        'form': 'บันทึกข้อมูลฝากครรภ์',
+                        'list': 'รายชื่อผู้ฝากครรภ์',
+                        'user-management': 'จัดการสิทธิ์ผู้ใช้งานระบบ'
+                    };
+                    document.getElementById('current-panel-title').innerText = titles[targetTab] || '';
+                } else {
+                    element.classList.add('hidden');
+                }
+
+                // Update standard sidebar layouts items matching active targets
+                const sdBtn = document.getElementById(`sidebar-tab-${tab}`);
+                if (sdBtn) {
+                    if (tab === targetTab) sdBtn.classList.add('active-nav');
+                    else sdBtn.classList.remove('active-nav');
+                }
+
+                // Update mobile items layouts 
+                const mbBtn = document.getElementById(`mobile-tab-${tab}`);
+                if (mbBtn) {
+                    if (tab === targetTab) mbBtn.classList.add('active-mobile-nav');
+                    else mbBtn.classList.remove('active-mobile-nav');
+                }
+            });
+
+            if (targetTab === 'dashboard' && globalAncRecordsCache.length > 0) {
+                renderDashboardCharts(globalAncRecordsCache);
+            }
+        }
+
+        // Toggle Admin Grid Panel on Mobile Phone Screen view
+        function toggleAdminMobilePanel(forceState) {
+            const panel = document.getElementById('adminMobilePanel');
+            const icon = document.getElementById('adminCenter-icon');
+
+            if (forceState !== undefined) {
+                isAdminMobilePanelOpen = forceState;
+            } else {
+                isAdminMobilePanelOpen = !isAdminMobilePanelOpen;
+            }
+
+            if (isAdminMobilePanelOpen) {
+                panel.classList.remove('translate-y-full');
+                if (icon) icon.classList.add('rotate-90');
+            } else {
+                panel.classList.add('translate-y-full');
+                if (icon) icon.classList.remove('rotate-90');
+            }
+        }
+
+        // Confirming Logout Actions Modals
+        function toggleLogoutModal(show) {
+            const modal = document.getElementById('logoutModal');
+            if (show) modal.classList.remove('hidden');
+            else modal.classList.add('hidden');
+        }
+
+        function processLogout() {
+            sessionUser = null;
+            globalAncRecordsCache = [];
+            systemUsersCache = [];
+
+            // Clean inputs elements values across screens cleanly
+            clearFormFields();
+            document.getElementById('login_username').value = "";
+            document.getElementById('login_password').value = "";
+
+            toggleLogoutModal(false);
+            evaluateAppViewLayoutState();
+        }
+
+        function toggleLoader(show, message = "กำลังประมวลผล...") {
+            const ldr = document.getElementById('globalLoader');
+            document.getElementById('loaderText').innerText = message;
+            if (show) ldr.classList.add('loader-active');
+            else ldr.classList.remove('loader-active');
+        }
+
+        // ========================================================
+        // FETCH DATA CORE RECORDS MANAGEMENT BY ROLE POLICY
+        // ========================================================
+        async function fetchAndRenderAll() {
+            if (!sessionUser) return;
+            toggleLoader(true, "กำลังโหลดคลังสถิติข้อมูลตามสิทธิ์ของคุณ...");
+
+            try {
+                // 1. Fetching ANC stats data rows
+                let query = coreDbConnector.from('anc_records').select('*');
+
+                // USER POLICY COMPLIANCE FILTER: If not admin, restrict querying rows to created_by account only
+                if (sessionUser.role !== 'admin') {
+                    query = query.eq('created_by', sessionUser.username);
+                }
+
+                const { data: records, error: recordsError } = await query.order('service_date', { ascending: false });
+                if (recordsError) throw recordsError;
+                globalAncRecordsCache = records || [];
+
+                // 2. Fetch users management accounts records list (If role is admin)
+                if (sessionUser.role === 'admin') {
+                    const { data: users, error: usersError } = await coreDbConnector.from('anc_users').select('*').order('username');
+                    if (!usersError) {
+                        systemUsersCache = users || [];
+                        renderSystemUsersControlTable(systemUsersCache);
+                    }
+                }
+
+                // Render metrics engines pipelines outputs
+                calculateDashboardKPIs(globalAncRecordsCache);
+                renderDashboardCharts(globalAncRecordsCache);
+                renderRiskRankingList(globalAncRecordsCache);
+                renderRecordsTableList(globalAncRecordsCache);
+
+            } catch (err) {
+                console.error("Critical core fetch fault: ", err);
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        // Metrics calculations module engine
+        function calculateDashboardKPIs(records) {
+            const totalVisits = records.length;
+            document.getElementById('metric-total-anc').innerText = totalVisits;
+
+            const firstVisits = records.filter(r => r.is_first_visit === 'ฝากครรภ์ครั้งแรก').length;
+            document.getElementById('metric-first-visit').innerText = firstVisits;
+
+            const earlyRegs = records.filter(r => r.ga_weeks <= 12 && r.is_first_visit === 'ฝากครรภ์ครั้งแรก').length;
+            document.getElementById('metric-early-anc').innerText = earlyRegs;
+
+            const completeFive = records.filter(r => r.visit_number >= 5).length;
+            document.getElementById('metric-five-visits').innerText = completeFive;
+
+            const highRisks = records.filter(r => r.service_type === 'ANC เสี่ยงสูง' || r.risk_age_over_35 || r.risk_gdm).length;
+            document.getElementById('metric-high-risk').innerText = highRisks;
+
+            const anemiaCount = records.filter(r => r.risk_anemia || (r.hct_percentage && r.hct_percentage < 33)).length;
+            document.getElementById('metric-anemia').innerText = anemiaCount;
+
+            // Percentage UI Injection
+            const earlyPct = firstVisits > 0 ? ((earlyRegs / firstVisits) * 100).toFixed(1) : "0.0";
+            document.getElementById('kpi-early-pct').innerText = `${earlyPct}%`;
+            document.getElementById('kpi-early-bar').style.width = `${Math.min(earlyPct, 100)}%`;
+            document.getElementById('kpi-early-ratio').innerText = `${earlyRegs}/${firstVisits} รายแรก`;
+
+            const fivePct = totalVisits > 0 ? ((completeFive / totalVisits) * 100).toFixed(1) : "0.0";
+            document.getElementById('kpi-five-pct').innerText = `${fivePct}%`;
+            document.getElementById('kpi-five-bar').style.width = `${Math.min(fivePct, 100)}%`;
+            document.getElementById('kpi-five-ratio').innerText = `${completeFive}/${totalVisits} ราย`;
+
+            const anemiaPct = totalVisits > 0 ? ((anemiaCount / totalVisits) * 100).toFixed(1) : "0.0";
+            document.getElementById('kpi-anemia-pct').innerText = `${anemiaPct}%`;
+            document.getElementById('kpi-anemia-bar').style.width = `${Math.min(anemiaPct, 100)}%`;
+            document.getElementById('kpi-anemia-ratio').innerText = `${anemiaCount}/${totalVisits} ครั้ง`;
+
+            const teensCount = records.filter(r => r.age < 20 || r.risk_age_under_20).length;
+            const teenPct = totalVisits > 0 ? ((teensCount / totalVisits) * 100).toFixed(1) : "0.0";
+            document.getElementById('kpi-teen-pct').innerText = `${teenPct}%`;
+            document.getElementById('kpi-teen-bar').style.width = `${Math.min(teenPct, 100)}%`;
+            document.getElementById('kpi-teen-ratio').innerText = `${teensCount}/${totalVisits} ครั้ง`;
+        }
+
+        // Render line trending chart viewports
+        function renderDashboardCharts(records) {
+            const element = document.getElementById('trendChart');
+            if (!element) return;
+            const ctx = element.getContext('2d');
+
+            const monthsMap = {};
+            const baseMonths = ["ต.ค. 2568", "พ.ย. 2568", "ธ.ค. 2568", "ม.ค. 2569", "ก.พ. 2569", "มี.ค. 2569", "เม.ย. 2569", "พ.ค. 2569"];
+            baseMonths.forEach(m => monthsMap[m] = { total: 0, first: 0, risk: 0 });
+
+            records.forEach(r => {
+                const date = new Date(r.service_date);
+                if (isNaN(date.getTime())) return;
+                const thYear = date.getFullYear() + 543;
+                const monthsTh = ["ม.ค.", "ก.พ.", "มี.ค.", "เม.ย.", "พ.ค.", "มิ.ย.", "ก.ค.", "ส.ค.", "ก.ย.", "ต.ค.", "พ.ย.", "ธ.ค."];
+                const monthStr = `${monthsTh[date.getMonth()]} ${thYear}`;
+
+                if (!monthsMap[monthStr]) monthsMap[monthStr] = { total: 0, first: 0, risk: 0 };
+                monthsMap[monthStr].total += 1;
+                if (r.is_first_visit === 'ฝากครรภ์ครั้งแรก') monthsMap[monthStr].first += 1;
+                if (r.service_type === 'ANC เสี่ยงสูง') monthsMap[monthStr].risk += 1;
+            });
+
+            const labels = Object.keys(monthsMap);
+            if (globalTrendChartInstance) globalTrendChartInstance.destroy();
+
+            globalTrendChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: labels,
+                    datasets: [
+                        { label: 'ANC ทั้งหมด', data: labels.map(l => monthsMap[l].total), borderColor: '#3b82f6', tension: 0.2, borderWidth: 2 },
+                        { label: 'ฝากครั้งแรก', data: labels.map(l => monthsMap[l].first), borderColor: '#10b981', tension: 0.2, borderWidth: 1.5 },
+                        { label: 'ครรภ์เสี่ยงสูง', data: labels.map(l => monthsMap[l].risk), borderColor: '#f97316', borderDash: [4, 4], tension: 0.2, borderWidth: 1.5 }
+                    ]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    plugins: { legend: { labels: { font: { family: 'Kanit', size: 10 } } } },
+                    scales: { y: { beginAtZero: true }, x: { ticks: { font: { size: 9 } } } }
+                }
+            });
+        }
+
+        function renderRiskRankingList(records) {
+            const container = document.getElementById('risk-ranking-container');
+            if (!container) return;
+
+            const risks = [
+                { label: "อายุ 35 ปีขึ้นไป", val: records.filter(r => r.risk_age_over_35).length },
+                { label: "ภาวะโลหิตจาง", val: records.filter(r => r.risk_anemia).length },
+                { label: "เบาหวาน (GDM)", val: records.filter(r => r.risk_gdm).length },
+                { label: "ความดันสูง/ครรภ์พิษ", val: records.filter(r => r.risk_preeclampsia).length },
+                { label: "อายุน้อยกว่า 20 ปี", val: records.filter(r => r.risk_age_under_20).length }
+            ].sort((a, b) => b.val - a.val);
+
+            container.innerHTML = "";
+            const maxVal = risks[0].val || 1;
+
+            risks.forEach((rk, idx) => {
+                const pct = ((rk.val / maxVal) * 100).toFixed(0);
+                container.innerHTML += `
+                    <div class="space-y-0.5">
+                        <div class="flex justify-between text-xs">
+                            <span class="text-slate-600">${idx + 1}. ${rk.label}</span>
+                            <span class="font-bold">${rk.val}</span>
+                        </div>
+                        <div class="w-full bg-slate-100 h-1.5 rounded-full">
+                            <div class="bg-indigo-600 h-1.5 rounded-full" style="width: ${pct}%"></div>
+                        </div>
+                    </div>
+                `;
+            });
+        }
+
+        function renderRecordsTableList(records) {
+            const body = document.getElementById('anc-table-body');
+            const emp = document.getElementById('table-empty-state');
+            body.innerHTML = "";
+
+            if (records.length === 0) {
+                emp.classList.remove('hidden');
+                return;
+            } else {
+                emp.classList.add('hidden');
+            }
+
+            records.forEach(row => {
+                const imgUrl = row.avatar_url ? `${SUPABASE_URL}/storage/v1/object/public/anc_attachments/${row.avatar_url}` : '';
+                const avatar = imgUrl
+                    ? `<img src="${imgUrl}" class="w-7 h-7 rounded-full object-cover border" onerror="this.onerror=null; this.parentElement.innerHTML='<span class=\'text-[10px] text-rose-500\'>รูปเสีย</span>';">`
+                    : `<div class="w-7 h-7 bg-slate-100 rounded-full flex items-center justify-center text-slate-400"><i data-lucide="user" class="w-4 h-4"></i></div>`;
+
+                const tr = document.createElement('tr');
+                tr.className = "hover:bg-slate-50 transition border-b border-slate-100 text-xs";
+                tr.innerHTML = `
+                    <td class="p-3">${avatar}</td>
+                    <td class="p-3">${row.service_date}</td>
+                    <td class="p-3 text-indigo-600 font-medium">${row.hn}</td>
+                    <td class="p-3 font-medium text-slate-700">${row.full_name}</td>
+                    <td class="p-3 text-center">${row.age}</td>
+                    <td class="p-3 text-center"><span class="bg-slate-100 text-slate-600 px-1.5 py-0.5 rounded text-[10px]">${row.created_by || 'system'}</span></td>
+                    <td class="p-3 text-center">
+                        <button onclick="deleteRecordItem('${row.id}')" class="text-rose-500 hover:text-rose-700 p-1" title="ลบ"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+                    </td>
+                `;
+                body.appendChild(tr);
+            });
+            lucide.createIcons();
+        }
+
+        // Render system users listing table (Admin section view)
+        function renderSystemUsersControlTable(users) {
+            const body = document.getElementById('user-table-body');
+            if (!body) return;
+            body.innerHTML = "";
+
+            users.forEach(u => {
+                const isSystemAdmin = u.role === 'admin';
+                const row = document.createElement('tr');
+                row.className = "hover:bg-slate-50 text-xs border-b border-slate-100";
+                row.innerHTML = `
+                    <td class="p-3 font-medium text-slate-800">${u.full_name}</td>
+                    <td class="p-3 font-mono text-indigo-600">${u.username}</td>
+                    <td class="p-3 text-slate-400">${u.password}</td>
+                    <td class="p-3"><span class="${isSystemAdmin ? 'bg-purple-100 text-purple-700' : 'bg-slate-100 text-slate-700'} px-2 py-0.5 rounded font-medium">${u.role}</span></td>
+                    <td class="p-3 text-center">
+                        <button onclick="deleteSystemUserAccount('${u.id}', '${u.username}')" class="text-rose-500 hover:bg-rose-50 p-1 rounded transition ${isSystemAdmin ? 'opacity-30 cursor-not-allowed' : ''}" ${isSystemAdmin ? 'disabled' : ''}><i data-lucide="user-x" class="w-4 h-4"></i></button>
+                    </td>
+                `;
+                body.appendChild(row);
+            });
+            lucide.createIcons();
+        }
+
+        function filterTableData() {
+            const val = document.getElementById('tableSearch').value.toLowerCase();
+            const filtered = globalAncRecordsCache.filter(r => r.full_name.toLowerCase().includes(val) || r.hn.toLowerCase().includes(val));
+            renderRecordsTableList(filtered);
+        }
+
+        // ========================================================
+        // IMAGE COMPRESSION ENGINE
+        // ========================================================
+        function processAndCompressImage(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function (e) {
+                document.getElementById('image-preview').src = e.target.result;
+                document.getElementById('image-preview-container').classList.remove('hidden');
+            };
+            reader.readAsDataURL(file);
+
+            const img = new Image();
+            img.src = URL.createObjectURL(file);
+            img.onload = function () {
+                const canvas = document.createElement('canvas');
+                const ctx = canvas.getContext('2d');
+                const MAX_BOUND = 350;
+                let w = img.width, h = img.height;
+
+                if (w > h ? w > MAX_BOUND : h > MAX_BOUND) {
+                    if (w > h) { h *= MAX_BOUND / w; w = MAX_BOUND; }
+                    else { w *= MAX_BOUND / h; h = MAX_BOUND; }
+                }
+                canvas.width = w; canvas.height = h;
+                ctx.drawImage(img, 0, 0, w, h);
+                canvas.toBlob((b) => { localCompressedBlob = b; }, 'image/jpeg', 0.65);
+            };
+        }
+
+        // ========================================================
+        // SAVE & EXPORT EXPORT HANDLERS BLOCK
+        // ========================================================
+        async function handleFormSubmit(event) {
+            event.preventDefault();
+            toggleLoader(true, "กำลังอัปโหลดและบันทึกประวัติ ANC...");
+
+            try {
+                let pathKey = null;
+                if (localCompressedBlob) {
+                    const fname = `${Date.now()}_${document.getElementById('hn').value}.jpg`;
+                    const { error: uploadErr } = await coreDbConnector.storage.from('anc_attachments').upload(fname, localCompressedBlob, { contentType: 'image/jpeg' });
+                    if (uploadErr) throw uploadErr;
+                    pathKey = fname;
+                }
+
+                const payload = {
+                    service_date: document.getElementById('service_date').value,
+                    hn: document.getElementById('hn').value,
+                    full_name: document.getElementById('full_name').value,
+                    age: parseInt(document.getElementById('age').value),
+                    gravida: parseInt(document.getElementById('gravida').value) || null,
+                    ga_weeks: parseInt(document.getElementById('ga_weeks').value) || null,
+                    visit_number: parseInt(document.getElementById('visit_number').value) || null,
+                    weight_kg: parseFloat(document.getElementById('weight_kg').value) || null,
+                    height_cm: parseFloat(document.getElementById('height_cm').value) || null,
+                    blood_pressure_sys: parseInt(document.getElementById('blood_pressure_sys').value) || null,
+                    blood_pressure_dia: parseInt(document.getElementById('blood_pressure_dia').value) || null,
+                    hct_percentage: parseFloat(document.getElementById('hct_percentage').value) || null,
+                    service_type: document.getElementById('service_type').value,
+                    service_unit: document.getElementById('service_unit').value,
+                    is_first_visit: document.getElementById('is_first_visit').value,
+                    risk_age_under_20: document.getElementById('risk_age_under_20').checked,
+                    risk_age_over_35: document.getElementById('risk_age_over_35').checked,
+                    risk_anemia: document.getElementById('risk_anemia').checked,
+                    risk_gdm: document.getElementById('risk_gdm').checked,
+                    risk_preeclampsia: document.getElementById('risk_preeclampsia').checked,
+                    risk_twin: document.getElementById('risk_twin').checked,
+                    risk_cesarean: document.getElementById('risk_cesarean').checked,
+                    risk_obesity: document.getElementById('risk_obesity').checked,
+                    risk_abortion_history: document.getElementById('risk_abortion_history').checked,
+                    risk_infection: document.getElementById('risk_infection').checked,
+                    risk_severe_anemia: document.getElementById('risk_severe_anemia').checked,
+                    risk_others: document.getElementById('risk_others').checked,
+                    notes: document.getElementById('notes').value,
+                    avatar_url: pathKey,
+                    created_by: sessionUser ? sessionUser.username : 'system'
+                };
+
+                const { error: insertErr } = await coreDbConnector.from('anc_records').insert([payload]);
+                if (insertErr) throw insertErr;
+
+                alert("บันทึกข้อมูลสำเร็จ!");
+                clearFormFields();
+                fetchAndRenderAll();
+                switchTab('list');
+            } catch (err) {
+                alert("เกิดข้อผิดพลาดในการบันทึก: " + err.message);
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        async function fetchAndRenderAll() {
+            toggleLoader(true, "กำลังโหลดข้อมูล...");
+            try {
+                const { data: records, error: err1 } = await coreDbConnector.from('anc_records').select('*').order('service_date', { ascending: false });
+                if (err1) throw err1;
+                globalAncRecordsCache = records || [];
+                
+                renderDashboardMetrics(globalAncRecordsCache);
+                renderDashboardCharts(globalAncRecordsCache);
+                renderRiskRankingList(globalAncRecordsCache);
+                renderRecordsTableList(globalAncRecordsCache);
+
+                if (sessionUser && sessionUser.role === 'admin') {
+                    const { data: users, error: err2 } = await coreDbConnector.from('anc_users').select('*');
+                    if (err2) throw err2;
+                    systemUsersCache = users || [];
+                    renderSystemUsersControlTable(systemUsersCache);
+                }
+            } catch (err) {
+                console.error(err);
+                alert("เกิดข้อผิดพลาดในการดึงข้อมูล: " + err.message);
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        function clearFormFields() {
+            document.getElementById('ancForm').reset();
+            document.getElementById('image-preview-container').classList.add('hidden');
+            document.getElementById('image-preview').src = "";
+            localCompressedBlob = null;
+        }
+
+        function toggleLoader(show, text = "กำลังประมวลผล...") {
+            const loader = document.getElementById('globalLoader');
+            document.getElementById('loaderText').innerText = text;
+            if (show) {
+                loader.classList.add('loader-active');
+            } else {
+                loader.classList.remove('loader-active');
+            }
+        }
+
+        function toggleLogoutModal(show) {
+            const modal = document.getElementById('logoutModal');
+            if (show) {
+                modal.classList.remove('hidden');
+            } else {
+                modal.classList.add('hidden');
+            }
+        }
+
+        function processLogout() {
+            sessionUser = null;
+            toggleLogoutModal(false);
+            evaluateAppViewLayoutState();
+        }
+
+        async function deleteRecordItem(id) {
+            if (!confirm("ยืนยันการลบข้อมูลนี้?")) return;
+            toggleLoader(true, "กำลังลบข้อมูล...");
+            try {
+                const { error } = await coreDbConnector.from('anc_records').delete().eq('id', id);
+                if (error) throw error;
+                fetchAndRenderAll();
+            } catch (err) {
+                alert("ลบข้อมูลไม่สำเร็จ: " + err.message);
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        async function deleteSystemUserAccount(id, username) {
+            if (!confirm(`ยืนยันการลบผู้ใช้ ${username}?`)) return;
+            toggleLoader(true, "กำลังลบผู้ใช้...");
+            try {
+                const { error } = await coreDbConnector.from('anc_users').delete().eq('id', id);
+                if (error) throw error;
+                fetchAndRenderAll();
+            } catch (err) {
+                alert("ลบผู้ใช้ไม่สำเร็จ: " + err.message);
+            } finally {
+                toggleLoader(false);
+            }
+        }
+
+        function exportDataToCSV() {
+            if (globalAncRecordsCache.length === 0) {
+                alert("ไม่มีข้อมูลสำหรับส่งออก");
+                return;
+            }
+            const headers = ["วันที่รับบริการ", "HN", "ชื่อ-สกุล", "อายุ", "ประเภทบริการ", "สิทธิ์ผู้บันทึก"];
+            const rows = globalAncRecordsCache.map(r => [
+                r.service_date, r.hn, r.full_name, r.age, r.service_type, r.created_by || 'system'
+            ]);
+            
+            let csvContent = "data:text/csv;charset=utf-8,\uFEFF" + headers.join(",") + "\n" 
+                + rows.map(e => e.join(",")).join("\n");
+                
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", `anc_export_${new Date().toISOString().split('T')[0]}.csv`);
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+        }
+
+        function toggleAdminMobilePanel(forceState) {
+            const panel = document.getElementById('adminMobilePanel');
+            if (forceState !== undefined) {
+                isAdminMobilePanelOpen = forceState;
+            } else {
+                isAdminMobilePanelOpen = !isAdminMobilePanelOpen;
+            }
+            
+            if (isAdminMobilePanelOpen) {
+                panel.classList.remove('translate-y-full');
+            } else {
+                panel.classList.add('translate-y-full');
+            }
+        }
+    </script>
+</body>
+</html>
